@@ -104,9 +104,30 @@ There is no block key: a shield blocks and a weapon parries on their own, as in 
 
 Press **C** on the roster for the game's own keys: player 1 moves and jumps with the arrows, **1** attacks and **2 3 4** are the action bar, as in World of Warcraft; player 2 then takes WASD and J K L U. The choice is remembered in the browser.
 
-On the roster: WASD / arrows move the cursor, J or , choose, H or M go back, U or Right Shift switch sex, K L or . / cycle the class (on the game's own keys: arrows, 1 or Enter, Backspace, 4, 2 and 3). **Tab** switches player 2 between the keyboard, a gamepad and the computer. **Enter** rematches, **Esc** goes back, **F3** shows frame times. **M** mutes in a fight or in SETTINGS, and **P** turns the music off and on from any screen (outside a text field).
+On the roster: WASD / arrows move the cursor, J or , choose, H or M go back, U or Right Shift switch sex, K L or . / cycle the class (on the game's own keys: arrows, 1 or Enter, Backspace, 4, 2 and 3). **Tab** switches player 2 between the keyboard, the computer, the training dummy (practice, below) and a gamepad. **Enter** rematches, **Esc** goes back, **F3** shows frame times. **M** mutes in a fight or in SETTINGS, and **P** turns the music off and on from any screen (outside a text field).
 
 The fight's sound is read from the game folder like everything else: weapon swings and impacts by the weapon's subclass, the race's own grunts, wounds, death cry and battle roar, a spell for the class (Fireball for a mage, Shadow Bolt for a warlock, Lightning Bolt for a shaman...), and a gong for each round. The music is the game's too: the login screen's theme under CHOOSE YOUR LEGEND, and on the VS screen the zone music of the stage under the cursor (Stranglethorn's jungle for Gurubashi, Stormwind's for the Valley of Heroes...), which plays on, quieter, through the fight and drops away under a execution. The music has its own switch, apart from the mute: **P**, the note tab beside the bug tab at the top of the roster, the VS screen and the fight, or MUSIC in SETTINGS (remembered in the browser) turns only the music off, and the fight's sounds and the call when a match is found keep playing. Browsers keep audio off until a key is pressed, so the first screen may start quiet.
+
+### The training grounds (practice)
+
+To practise, press **Tab** on the roster until the line at the bottom reads **player 2: training dummy**. Choose your champion as usual; the same keys (or a click) then choose who stands in as the dummy, and the VS screen picks the ground. The fight that follows is the **TRAINING GROUNDS**: no round clock (the plate reads ∞), no rounds, no K.O. and no execution. The dummy's health stops at 1 and is full again a moment after you leave it alone, and yours does the same.
+
+![The training grounds: the input strip, the damage meter and the reach boxes](docs/practice-mode.jpg)
+
+| Key | Switch | What it does |
+|---|---|---|
+| **R** (or Enter, Start on a pad) | Reset | Both fighters back on their starting marks with full health and a **full** resource bar (a warrior has 100 rage to open with), cooldowns cleared, nothing in flight. The best string is kept. |
+| **T** | Dummy | What the dummy does: **stands still**, **holds block** (it guards every blow from the front and does not walk off), **jumps** (again as soon as it lands), or **fights back** (the computer, as in a match against it). |
+| **H** | Reach boxes | Draws the numbers the engine decides a hit by, over the stage. Blue is each body: as wide as the room it takes, its feet the heavier line, since every blow is measured to the feet. A blow's own box runs from the attacker to where the weapon gets to: amber while it winds up, **red while it can land**. A red box that stops short of the blue one is a swing that whiffs. Under WARCRAFT rules a faint gold box shows the range the auto-attack starts from, and a bolt in flight carries a small red box of its own. |
+| **G** | Rules | Switches between the two rule sets without leaving, from a reset. **WARCRAFT** is the game's: the auto-attack on its swing timer, every blow rolled on the hit table. **ARENA** is a fighting game's: a press swings at once, three presses in rhythm are a string whose last blow knocks down, a blow that lands holds the dummy in hitstun so the next one combos, and nothing is rolled but a crit. |
+
+Each switch is also a button on the meter, for the mouse. **Esc** goes back to the roster.
+
+On the right is a **damage meter**, as the game's add-ons draw one. Its bars are what the string under way is made of (Melee, Mortal Strike, a damage-over-time spell's ticks), biggest first, in your class's colour. Under them: the **string** (hits and total damage), the **best** string since you came in (by damage, kept apart for each rule set) and the **last blow** with how it ended: Hit, Critical, Blocked, Parried, Dodged, Missed, Absorbed, Immune (the dummy was down or mid-hop) or Out of reach. Under ARENA rules a string is a true combo: it ends the moment the dummy can act again, and its health refills a second later. WARCRAFT rules have no hitstun, so a string there is the fight until combat drops: it ends when the dummy has gone four seconds untouched, and health refills a second after that.
+
+Down the left is the **input strip**: your last dozen inputs, newest on top, each with the number of ticks (sixtieths of a second) it was held. A row is a direction (gold towards the dummy, blue away, which is the guard), jump, the attack (your weapon's icon) and the abilities (their icons), and it is marked DASH or HOP BACK where a double tap became one. It is read from the same keys the engine is, so a tap shorter than a tick still shows.
+
+Practice changes nothing about a real match: all of it hangs off `match.practice` in `src/engine/engine.ts` (`newPractice`, `resetPractice`, `reachOf`), the dummy and the strip's record are `src/engine/practice.ts`, the panels `src/game/ui/PracticeUi.tsx`, and `test/engine/practice.test.ts` holds the refill, the reset, the meter and the reach to what the engine does. For scripts, `window.mk.practice()` has the switches and `window.mk.reach(0)` the reach.
 
 ### Online
 
