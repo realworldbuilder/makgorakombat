@@ -36,7 +36,11 @@ const RESOURCE_WORDS: Record<ResourceKind, string> = { rage: 'Rage: builds in co
  * its loading screens behind, its colours; E switches to another game in the same folder.
  */
 
-export type Source = 'keyboard' | 'gamepad' | 'cpu';
+/** Who plays player 2: a second player at the keys or on a pad, the computer, or nobody at all: 'dummy' is the TRAINING GROUNDS, where player 2 is a training dummy. */
+export type Source = 'keyboard' | 'gamepad' | 'cpu' | 'dummy';
+
+/** What the roster calls each. */
+const SOURCE_WORDS: Readonly<Record<Source, string>> = { keyboard: 'keyboard', cpu: 'computer', dummy: 'training dummy', gamepad: 'gamepad' };
 
 /** Online: which player this machine steers, and the wire the other player's cursor comes over. */
 export interface OnlineRoster {
@@ -420,7 +424,7 @@ export function Select({ edition, art, others, onEdition, races, classes, record
         event.preventDefault();
         // Online player 2 is the other machine.
         if (net) return;
-        const order: Source[] = ['keyboard', 'cpu', 'gamepad'];
+        const order: Source[] = ['keyboard', 'cpu', 'dummy', 'gamepad'];
         onP2(order[(order.indexOf(p2Ref.current) + 1) % order.length]!);
         return;
       }
@@ -439,15 +443,19 @@ export function Select({ edition, art, others, onEdition, races, classes, record
         setLayout(keyLayout());
         return;
       }
+      // The training dummy is the player's own to choose: once their champion is in, their keys move on to it.
+      const training = !net && p2Ref.current === 'dummy';
+      const choosing: 0 | 1 = playersRef.current[0].locked ? 1 : 0;
       for (const who of [0, 1] as const) {
         // Online this machine's player answers to either player's roster keys.
         const keys = ROSTER_KEYS[keyLayout()];
-        const action = net ? (who === net.me ? (keys[0][event.code] ?? keys[1][event.code]) : undefined) : keys[who][event.code];
+        const action = net ? (who === net.me ? (keys[0][event.code] ?? keys[1][event.code]) : undefined) : training ? (who === choosing ? keys[0][event.code] : undefined) : keys[who][event.code];
         if (!action) continue;
         if (who === 1 && p2Ref.current === 'cpu') continue;
         event.preventDefault();
         if (action === 'confirm') confirm(who);
-        else if (action === 'back') update(who, (p) => ({ ...p, locked: false }));
+        // Back while choosing the dummy gives the player their own champion back.
+        else if (action === 'back') update(training ? 0 : who, (p) => ({ ...p, locked: false }));
         else
           update(who, (player) => {
             if (player.locked) return player;
@@ -638,7 +646,8 @@ export function Select({ edition, art, others, onEdition, races, classes, record
         class={`tile ${tile.kind} ${factionOf(tile)} ${here[0] ? 'p1' : ''} ${here[1] ? 'p2' : ''} ${here[0] && players[0].locked ? 'locked1' : ''} ${here[1] && players[1].locked ? 'locked2' : ''}`}
         onClick={() => {
           if (watch) return;
-          const who = online?.me ?? 0;
+          // In training a click chooses the player's champion, then the dummy.
+          const who = online?.me ?? (p2 === 'dummy' && players[0].locked ? 1 : 0);
           if (players[who].locked) return;
           update(who, (p) => ({ ...p, cursor: { zone, index } }));
           if (tile.kind === 'create') setMaking({ who });
@@ -767,7 +776,7 @@ export function Select({ edition, art, others, onEdition, races, classes, record
     return (
       <div class={`plate wow-tooltip ${who === 0 ? 'p1' : 'p2'} ${player.locked ? 'locked' : ''}`}>
         <div class="who">
-          {watch ? `PLAYER ${who + 1} · ${watch.names[who]}` : online ? `PLAYER ${who + 1} · ${who === online.me ? 'YOU' : 'OPPONENT'}` : who === 0 ? 'PLAYER 1' : p2 === 'cpu' ? 'COMPUTER' : p2 === 'gamepad' ? 'PLAYER 2 · PAD' : 'PLAYER 2'}
+          {watch ? `PLAYER ${who + 1} · ${watch.names[who]}` : online ? `PLAYER ${who + 1} · ${who === online.me ? 'YOU' : 'OPPONENT'}` : who === 0 ? 'PLAYER 1' : p2 === 'cpu' ? 'COMPUTER' : p2 === 'dummy' ? BRAND.dummy.toUpperCase() : p2 === 'gamepad' ? 'PLAYER 2 · PAD' : 'PLAYER 2'}
         </div>
         {lines.map((line, i) =>
           line.kind === 'gap' ? (
@@ -794,7 +803,7 @@ export function Select({ edition, art, others, onEdition, races, classes, record
     if (watch || (online ? who !== online.me : who === 1 && p2 === 'cpu')) return null;
     const player = players[who];
     const other = players[who === 0 ? 1 : 0];
-    const otherName = online ? 'your opponent' : who === 1 ? 'player 1' : p2 === 'cpu' ? 'the computer' : 'player 2';
+    const otherName = online ? 'your opponent' : who === 1 ? 'player 1' : p2 === 'cpu' ? 'the computer' : p2 === 'dummy' ? 'your training dummy' : 'player 2';
     const tile = tileAt(player.cursor);
     const words = player.locked ? (other.locked ? BRAND.ready : BRAND.waiting(otherName)) : tile?.kind === 'create' ? 'Create Champion' : tile?.kind === 'random' ? 'Roll a Champion' : BRAND.enter;
     return (
@@ -874,8 +883,8 @@ export function Select({ edition, art, others, onEdition, races, classes, record
       ) : (
         <footer class="controls">
           <span><b>P1</b> {hint(0)}</span>
-          <span><b>P2</b> {hint(1)}</span>
-          <span><b>{padUse[0] ? 'X' : 'Tab'}</b> player 2: {p2} · <b>N</b> create / edit · <b>C</b> keys: {LAYOUT_WORDS[layout]} · <b>O</b> play online · <b>Esc</b> back</span>
+          {p2 === 'dummy' ? <span><b>{BRAND.practice}</b> choose your champion, then your dummy, with the same keys</span> : <span><b>P2</b> {hint(1)}</span>}
+          <span><b>{padUse[0] ? 'X' : 'Tab'}</b> player 2: {SOURCE_WORDS[p2]} · <b>N</b> create / edit · <b>C</b> keys: {LAYOUT_WORDS[layout]} · <b>O</b> play online · <b>Esc</b> back</span>
           {others.length > 0 && (
             <button class="switch-edition" type="button" onClick={() => onEdition(others[0]!.product)}>
               <b>E</b> {editionOf(others[0]!.product, others[0]!.version).name}

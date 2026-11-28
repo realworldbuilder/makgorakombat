@@ -1,9 +1,13 @@
 import { cpuInputs } from './cpu';
 import { type Inputs, type Match, noInputs } from './engine';
+import { dummyInputs } from './practice';
 
 export type InputAction = 'left' | 'right' | 'jump' | 'attack' | 'ability1' | 'ability2' | 'ability3';
-/** 'remote' is the other player of an online match: their inputs come over the wire, through the lockstep, not from here. */
-export type InputSource = 'keyboard' | 'gamepad' | 'cpu' | 'remote';
+/**
+ * 'remote' is the other player of an online match: their inputs come over the wire, through the lockstep, not from here.
+ * 'dummy' is practice's training dummy (practice.ts): it does what the match's practice says.
+ */
+export type InputSource = 'keyboard' | 'gamepad' | 'cpu' | 'remote' | 'dummy';
 
 export type KeyMap = Record<InputAction, readonly string[]>;
 
@@ -216,6 +220,16 @@ export class InputReader {
     return this.sources[player];
   }
 
+  /**
+   * What a player's keys hold as of the last `read`, a press shorter than a tick included: the raw
+   * state behind the inputs that read returned, for practice's input strip. Nothing for a player
+   * who is not at these keys.
+   */
+  held(player: 0 | 1): Readonly<Held> {
+    const source = this.sources[player];
+    return source === 'keyboard' || source === 'gamepad' ? this.previous[player] : heldNone();
+  }
+
   /** Is this key down right now? For the screens' own keys. */
   isDown(code: string): boolean {
     return this.down.has(code);
@@ -247,6 +261,7 @@ export class InputReader {
     if (source === 'cpu') {
       return match ? cpuInputs(match, player) : noInputs();
     }
+    if (source === 'dummy') return match ? dummyInputs(match) : noInputs();
     if (source === 'remote') return noInputs();
     const held = this.keyboardHeld(player);
     const previous = this.previous[player];

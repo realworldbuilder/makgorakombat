@@ -310,7 +310,8 @@ export function Game() {
     if (loaded) trackFolder(loaded.edition.key);
   }, [loaded]);
   useEffect(() => {
-    if (screen.kind !== 'fight') return;
+    // The TRAINING GROUNDS are no fight to count.
+    if (screen.kind !== 'fight' || (!screen.net && p2 === 'dummy')) return;
     const mode = screen.net ? 'online' : p2 === 'cpu' ? 'cpu' : 'local';
     trackFight(mode, screen.fighters[screen.net?.me ?? 0].champion.name);
     // Each fight screen once: a rematch or the next stage is a new one.
@@ -617,7 +618,7 @@ export function Game() {
     const names = screen.kind === 'select' ? undefined : screen.fighters.map((f) => `${f.champion.name} (${f.champion.title})`).join(' vs ') + `, player 2: ${p2}`;
     const ground = screen.kind === 'fight' ? screen.stage : undefined;
     const stage = ground && (ground.stage ? `${ground.stage.name}, ${ground.stage.where}` : ground.screen ? `loading screen ${ground.screen.fileId}` : 'none');
-    const screenName = { select: 'Choose your legend', versus: 'VS screen', next: 'Next stage card', fight: 'The fight' }[screen.kind];
+    const screenName = screen.kind === 'fight' && !screen.net && p2 === 'dummy' ? 'The training grounds' : { select: 'Choose your legend', versus: 'VS screen', next: 'Next stage card', fight: 'The fight' }[screen.kind];
     setWhere({ screen: screenName, edition, fighters: names, stage });
   }, [phase.kind, loaded, loadError, atTitle, screen, p2]);
 
@@ -768,7 +769,8 @@ export function Game() {
               assets={{ client: client.current!, races: loaded.races, portraits: loaded.portraits }}
               me={screen.net?.me}
               next={screen.net !== undefined && lobby !== undefined}
-              feedback={{
+              // Feedback is asked for at a match's end, and practice has none.
+              feedback={!screen.net && p2 === 'dummy' ? undefined : {
                 mode: screen.net ? 'online' : p2 === 'cpu' ? 'cpu' : 'local',
                 stage: screen.stage.stage?.name ?? (screen.stage.screen ? 'a loading screen' : undefined),
                 game: `${loaded.edition.game} ${loaded.edition.version}`,

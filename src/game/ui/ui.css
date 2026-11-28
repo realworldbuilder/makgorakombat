@@ -1076,3 +1076,272 @@
   color: #fff;
   text-shadow: 1px 1px 0 #000, 0 0 3px #000;
 }
+
+/* ---- the training grounds ----------------------------------------------------------------- */
+
+/* The clock that does not run: no studs either side of it. */
+.wowui .clock-plate.training .clock {
+  font-family: var(--serif);
+  font-size: 2.6em;
+  line-height: 1.1;
+}
+
+.wowui .practice {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The input strip, down the left edge under the player's frame and its cast bar: the newest press on top. */
+.wowui .input-strip {
+  position: absolute;
+  top: 17.4em;
+  left: 1.25em;
+  width: 11.5em;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12em;
+  font-size: 0.8em;
+}
+
+.wowui .strip-head,
+.wowui .meter-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0.25em 0.5em;
+  font-size: 0.85em;
+  letter-spacing: 0.08em;
+  color: var(--gold);
+  background: linear-gradient(180deg, rgba(40, 34, 30, 0.95), rgba(14, 11, 10, 0.95));
+  border: 1px solid #0a0706;
+  box-shadow: inset 0 0 0 1px rgba(255, 230, 160, 0.12);
+  text-shadow: 1px 1px 0 #000;
+}
+
+.wowui .strip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  height: 1.75em;
+  padding: 0 0.35em;
+  background: rgba(0, 0, 0, 0.5);
+  border-left: 2px solid rgba(255, 209, 0, 0.55);
+  text-shadow: 1px 1px 0 #000;
+}
+
+/* The newest row is the one still being held. */
+.wowui .input-strip .strip-row:nth-child(2) {
+  background: rgba(0, 0, 0, 0.72);
+  border-left-color: var(--gold);
+}
+
+.wowui .strip-row.idle {
+  border-left-color: rgba(255, 255, 255, 0.15);
+  color: rgba(244, 241, 230, 0.45);
+}
+
+.wowui .strip-row .frames {
+  width: 2.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--bone);
+}
+
+.wowui .strip-row.idle .frames {
+  color: inherit;
+}
+
+.wowui .strip-row .dir {
+  width: 1.2em;
+  text-align: center;
+  font-size: 1.15em;
+  line-height: 1;
+}
+
+/* Back is the guard: the game's blue. */
+.wowui .strip-row .dir.back {
+  color: #6fb7ff;
+}
+
+.wowui .strip-row .dir.forward {
+  color: var(--gold);
+}
+
+.wowui .strip-row .press {
+  width: 1.45em;
+  height: 1.45em;
+  border: 1px solid #0a0706;
+  border-radius: 0.15em;
+  box-shadow: 0 0 0 1px rgba(255, 230, 160, 0.3);
+}
+
+.wowui .strip-row .press.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85em;
+  width: 1.7em;
+  height: 1.7em;
+  color: var(--gold);
+  background: linear-gradient(180deg, #3a322c, #17120f);
+}
+
+.wowui .strip-row .dash {
+  margin-left: auto;
+  font-size: 0.75em;
+  letter-spacing: 0.08em;
+  color: #7bd88f;
+}
+
+/* The damage meter, on the right under the dummy's frame and its cast bar: the window an add-on would draw. */
+.wowui .meter {
+  position: absolute;
+  top: 17.4em;
+  right: 1.25em;
+  width: 19em;
+  font-size: 0.8em;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid #0a0706;
+  box-shadow: 0 0.2em 0.6em rgba(0, 0, 0, 0.6);
+  text-shadow: 1px 1px 0 #000;
+}
+
+.wowui .meter-title {
+  border-width: 0 0 1px;
+}
+
+.wowui .meter-title .who {
+  color: var(--bone);
+  letter-spacing: 0;
+}
+
+.wowui .meter-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 1px;
+}
+
+.wowui .meter-empty {
+  padding: 0.45em 0.6em;
+  color: rgba(244, 241, 230, 0.5);
+}
+
+.wowui .meter-bar {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 1.5em;
+  padding: 0 0.45em;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.wowui .meter-bar .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  /* Dimmed, so the words read over any class's colour, a priest's white too. */
+  opacity: 0.85;
+  filter: brightness(0.62) saturate(1.15);
+  /* The sheen an add-on's bar texture has. */
+  box-shadow: inset 0 0.5em 0.4em -0.3em rgba(255, 255, 255, 0.28), inset 0 -0.5em 0.4em -0.3em rgba(0, 0, 0, 0.45);
+}
+
+.wowui .meter-bar .l,
+.wowui .meter-bar .r {
+  position: relative;
+  white-space: nowrap;
+  text-shadow: 1px 1px 0 #000, 0 0 3px #000;
+}
+
+.wowui .meter-rows {
+  padding: 0.3em 0.55em 0.35em;
+  border-top: 1px solid rgba(255, 230, 160, 0.18);
+}
+
+.wowui .meter-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  line-height: 1.5;
+}
+
+.wowui .meter-row .l {
+  width: 7.4em;
+  flex: none;
+  color: rgba(244, 241, 230, 0.7);
+}
+
+.wowui .meter-row .m {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wowui .meter-row .r {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.wowui .meter-row.live .l,
+.wowui .meter-row.live .r {
+  color: var(--gold);
+}
+
+.wowui .meter-row.best .r {
+  color: #ff8000;
+}
+
+/* The switches: each a button and its key. */
+.wowui .practice-switches {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1px;
+  padding: 1px;
+  border-top: 1px solid rgba(255, 230, 160, 0.18);
+}
+
+.wowui .practice-switch {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.28em 0.45em;
+  font: inherit;
+  color: var(--bone);
+  text-align: left;
+  text-shadow: inherit;
+  background: rgba(255, 255, 255, 0.05);
+  border: 0;
+  cursor: pointer;
+}
+
+.wowui .practice-switch:hover {
+  background: rgba(255, 209, 0, 0.14);
+}
+
+.wowui .practice-switch b {
+  flex: none;
+  min-width: 1.5em;
+  padding: 0.05em 0.3em;
+  text-align: center;
+  color: var(--gold);
+  background: linear-gradient(180deg, #3a322c, #17120f);
+  border: 1px solid #0a0706;
+  border-radius: 0.2em;
+  box-shadow: 0 0 0 1px rgba(255, 230, 160, 0.25);
+}
+
+.wowui .practice-switch em {
+  margin-left: auto;
+  font-style: normal;
+  color: rgba(244, 241, 230, 0.6);
+}
+
+.wowui .practice-switch.on em {
+  color: #7bd88f;
+}

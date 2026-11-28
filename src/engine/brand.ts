@@ -17,4 +17,8 @@ export const BRAND = {
   enter: 'Enter World',
   ready: 'Ready',
   waiting: (p: string): string => `Waiting for ${p}`,
+  /** Practice: the mode, its opponent, and the word under the clock that does not run. */
+  practice: 'TRAINING GROUNDS',
+  dummy: 'Training Dummy',
+  training: 'TRAINING',
 } as const;

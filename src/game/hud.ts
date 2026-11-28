@@ -1,5 +1,5 @@
 import { BRAND } from '../engine/brand';
-import type { FloatingText, Match } from '../engine/engine';
+import { type FloatingText, type Match, PROJECTILE_HIT, reachOf } from '../engine/engine';
 import { type Beat, directionOf, impactFrame, type SequenceToken, STEP_FRAMES } from '../engine/fatalities';
 import { actionLabel, type InputSource } from '../engine/input';
 import { FINISH_FRAMES, HP, HUMAN_HEAD, ROUND_FRAMES } from '../engine/stage';
@@ -44,6 +44,8 @@ export interface HudOptions {
   anchor?: AnchorAt;
   /** Each fighter's head, standing, in yards above the feet at its own size; a human's when not given. */
   heads?: [number, number];
+  /** Practice: draw each body's extent and the reach of a blow over the stage. `floor` is the ground's height at x. */
+  boxes?: { floor: (x: number) => number };
 }
 
 /**
@@ -104,6 +106,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, width: number, height: nu
   const bodies = bodiesOf(match, options.heads ?? [HUMAN_HEAD, HUMAN_HEAD], options.anchor ?? (() => undefined));
 
   hurtFlash(ctx, w, h, match, human);
+  if (options.boxes) reachBoxes(ctx, match, at, bodies, options.boxes.floor);
   nameplates(ctx, match, names, at, bodies);
   sparks(ctx, match, at, bodies);
   drawSpells(ctx, match, at, options.anchor ?? (() => undefined));
@@ -119,6 +122,75 @@ export function drawHud(ctx: CanvasRenderingContext2D, width: number, height: nu
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
     ctx.fillText(debug, 12, h - 8);
+  }
+  ctx.restore();
+}
+
+/** The colours of practice's boxes: a body, the range the auto-attack starts from, a blow winding up, a blow that can land now. */
+const BOX = {
+  body: { line: 'rgba(90, 200, 255, 0.95)', fill: 'rgba(90, 200, 255, 0.10)' },
+  ready: { line: 'rgba(255, 209, 0, 0.55)', fill: 'rgba(255, 209, 0, 0.04)' },
+  windup: { line: 'rgba(255, 150, 40, 0.95)', fill: 'rgba(255, 150, 40, 0.14)' },
+  active: { line: 'rgba(255, 40, 40, 1)', fill: 'rgba(255, 40, 40, 0.34)' },
+} as const;
+/** A bolt strikes a target whose feet are under this height (engine.ts `projectiles`). */
+const BOLT_UNDER = 1.0;
+
+/**
+ * Practice's boxes, in the engine's own numbers. A body is as wide as the room it takes
+ * (`MoveTable.body` either side of the feet) and as tall as its head; the engine measures every
+ * blow to the feet, so the bottom edge is drawn heavier. A blow's box runs from the attacker to
+ * where the weapon gets to (`reachOf`, less the target's body, so the box touching the body is the
+ * hit) and over the heights the target's feet may be at: amber while it winds up, red while it can
+ * land, a faint gold for the range a WARCRAFT auto-attack starts from. A bolt in flight has its own.
+ */
+function reachBoxes(ctx: CanvasRenderingContext2D, match: Match, at: (p: readonly [number, number, number]) => [number, number] | undefined, bodies: Bodies, floor: (x: number) => number): void {
+  /** A rectangle standing on the fighters' line, from x0 to x1 and z0 to z1 above the ground under its middle. */
+  const box = (x0: number, x1: number, z0: number, z1: number, colour: { line: string; fill: string }, dashed = false, feet = false) => {
+    const ground = floor((x0 + x1) / 2);
+    const corners = [at([x0, 0, ground + z0]), at([x1, 0, ground + z0]), at([x1, 0, ground + z1]), at([x0, 0, ground + z1])];
+    if (corners.some((c) => !c)) return;
+    const [a, b, c, d] = corners as [number, number][];
+    ctx.beginPath();
+    ctx.moveTo(a![0], a![1]);
+    ctx.lineTo(b![0], b![1]);
+    ctx.lineTo(c![0], c![1]);
+    ctx.lineTo(d![0], d![1]);
+    ctx.closePath();
+    ctx.fillStyle = colour.fill;
+    ctx.fill();
+    ctx.setLineDash(dashed ? [6, 5] : []);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = colour.line;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (feet) {
+      ctx.beginPath();
+      ctx.moveTo(a![0], a![1]);
+      ctx.lineTo(b![0], b![1]);
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+  };
+  ctx.save();
+  for (const i of [0, 1] as const) {
+    const f = match.fighters[i];
+    const room = match.tables[i].body;
+    box(f.x - room, f.x + room, f.z, f.z + bodies.head(i), BOX.body, false, true);
+  }
+  for (const i of [0, 1] as const) {
+    const f = match.fighters[i];
+    const reach = reachOf(match, i);
+    if (!reach) continue;
+    // Feet to feet in the engine; drawn to where the weapon gets to, so the box meeting the body is the blow landing.
+    const theirs = match.tables[i === 0 ? 1 : 0].body;
+    const x0 = Math.min(f.x, reach.min + theirs);
+    const x1 = Math.max(f.x, reach.max - theirs);
+    box(x0, x1, Math.max(0, reach.low), reach.high, BOX[reach.phase], reach.phase === 'ready');
+  }
+  for (const p of match.projectiles) {
+    const half = Math.max(0.06, PROJECTILE_HIT - match.tables[p.owner === 0 ? 1 : 0].body);
+    box(p.x - half, p.x + half, 0, BOLT_UNDER, BOX.active);
   }
   ctx.restore();
 }
