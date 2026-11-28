@@ -291,6 +291,50 @@ export function newCpuMemory(): CpuMemory {
   return { held: noInputs(), next: 0, seen: 0, guardUntil: 0, chained: 0, dash: 0, pressed: false };
 }
 
+/** What the training dummy does: stands, holds its guard, jumps on the spot, or fights back as the computer does. */
+export type DummyMode = 'stand' | 'block' | 'jump' | 'cpu';
+
+export const DUMMY_MODES: readonly DummyMode[] = ['stand', 'block', 'jump', 'cpu'];
+
+/** How a blow ended, for the practice meter: the hit table's outcomes, a blow a shield soaked up whole, one a downed or backdashing target could not be touched by, and a swing that reached nobody. */
+export type BlowOutcome = 'hit' | 'crit' | 'block' | 'parry' | 'dodge' | 'miss' | 'absorb' | 'immune' | 'whiff';
+
+/** One line of the meter: a source of damage in the string, as a damage meter breaks a fight down. */
+export interface MeterLine {
+  /** The ability's name, or Melee or Shoot for the weapon. */
+  name: string;
+  hits: number;
+  damage: number;
+}
+
+/** A string of blows: how many landed, what they took off, and what did it. */
+export interface Tally {
+  hits: number;
+  damage: number;
+  lines: MeterLine[];
+}
+
+/**
+ * Practice, on the training grounds: fighter 1 is the dummy. No round clock and no knockout;
+ * health stops at 1 and refills a moment after the blows stop. `meter` counts what fighter 0 lands.
+ * Present only in a practice match (`newPractice`): every other match has none and plays as ever.
+ */
+export interface Practice {
+  dummy: DummyMode;
+  /** Frames since each fighter was last hurt, counted once any hitstun is over; health refills at `refillAfter`. */
+  quiet: [number, number];
+  meter: {
+    /** The string under way, or the last one until the next begins. */
+    string: Tally;
+    /** The string is still going: the dummy has not recovered since its last blow. */
+    live: boolean;
+    /** The best string under each rule set, by damage. */
+    best: Record<RulesName, Tally>;
+    /** The last blow thrown at the dummy and how it ended. */
+    last: { name: string; damage: number; outcome: BlowOutcome; frame: number } | undefined;
+  };
+}
+
 export interface Match {
   /** Which rules the fight is fought under; their numbers are RULES[rules]. */
   rules: RulesName;
@@ -324,6 +368,8 @@ export interface Match {
   fatality: FatalityRun | undefined;
   /** Blows each side has landed in a row while the other was still in hitstun; KOMBAT's 2 HITS. */
   combo: [number, number];
+  /** The training grounds; undefined in every match that counts. */
+  practice?: Practice;
 }
 
 export function noInputs(): Inputs {
@@ -504,6 +550,150 @@ export function newMatch(tables: [MoveTable, MoveTable], seed: number, names: [s
   };
   showBanner(match, BRAND.round(1));
   return match;
+}
+
+/*
+ * Practice. A string is the blows landed while the dummy has not recovered: under KOMBAT while it
+ * is still in hitstun, a true combo; where the rules have no hitstun, until it has gone
+ * STRING_GAP frames untouched, as a fight in the game ends when combat drops. Health refills
+ * REFILL_FRAMES after the string is over.
+ */
+/** WARCRAFT rules: frames untouched that end a string, a little over the slowest weapon's swing. */
+export const STRING_GAP = 240;
+/** Frames after a string ends before health is full again. */
+export const REFILL_FRAMES = 60;
+
+const noTally = (): Tally => ({ hits: 0, damage: 0, lines: [] });
+
+/** Frames a fighter must go unhurt, out of hitstun, before the string against them is over under the match's rules. */
+function stringGap(match: Match): number {
+  return rulesOf(match).hitstun.light > 0 ? 0 : STRING_GAP;
+}
+
+/** Frames unhurt before a practice fighter's health refills, under the match's rules. */
+export function refillAfter(match: Match): number {
+  return stringGap(match) + REFILL_FRAMES;
+}
+
+/**
+ * A practice match: the same fighters and rules, fighter 1 the dummy, straight into the fight with
+ * no round called. Everything practice does differently hangs off `match.practice`.
+ */
+export function newPractice(tables: [MoveTable, MoveTable], seed: number, names: [string, string] = ['P1', 'P2'], rules: RulesName = 'warcraft', dummy: DummyMode = 'stand'): Match {
+  const match = newMatch(tables, seed, names, rules);
+  match.practice = { dummy, quiet: [0, 0], meter: { string: noTally(), live: false, best: { warcraft: noTally(), kombat: noTally() }, last: undefined } };
+  resetPractice(match);
+  return match;
+}
+
+/**
+ * Practice's reset: both fighters back on their marks with full health and a full resource bar,
+ * nothing in flight, the string and the last blow wiped. The best strings and the dummy's
+ * behaviour are kept. Does nothing in a match that is not practice.
+ */
+export function resetPractice(match: Match): void {
+  const practice = match.practice;
+  if (!practice) return;
+  for (let i = 0 as 0 | 1; i < 2; i++) {
+    const fresh = newFighter(i, match.tables[i]);
+    fresh.resource = MAX_RESOURCE;
+    play(fresh, 'idle', 'idle');
+    match.fighters[i] = fresh;
+  }
+  match.projectiles.length = 0;
+  match.sparks.length = 0;
+  match.texts.length = 0;
+  match.spellEvents.length = 0;
+  match.timer = ROUND_FRAMES;
+  match.slowmo = 1;
+  match.round = 1;
+  match.roundWinner = undefined;
+  match.winner = undefined;
+  match.sequence = undefined;
+  match.fatality = undefined;
+  match.banner = undefined;
+  match.combo = [0, 0];
+  match.cpu = [newCpuMemory(), newCpuMemory()];
+  practice.quiet = [0, 0];
+  practice.meter.string = noTally();
+  practice.meter.live = false;
+  practice.meter.last = undefined;
+  setPhase(match, 'fight');
+}
+
+/** Changes what the dummy does. One told to stop fighting back lets go of what it had begun: a cast, a press waiting its turn. */
+export function setDummy(match: Match, mode: DummyMode): void {
+  const practice = match.practice;
+  if (!practice) return;
+  practice.dummy = mode;
+  if (mode === 'cpu') return;
+  const dummy = match.fighters[1];
+  cancelCast(dummy);
+  dummy.queued = false;
+  dummy.buffered = -1;
+  dummy.bufferedT = 0;
+}
+
+/** Practice under the other rules, from a reset: the fighters, the dummy and each rule set's best string are kept. */
+export function setPracticeRules(match: Match, rules: RulesName): void {
+  if (!match.practice || match.rules === rules) return;
+  match.rules = rules;
+  resetPractice(match);
+}
+
+/**
+ * Notes a blow fighter 0 threw at the dummy on the meter: `rolled` is what it was worth once it
+ * landed (0 when it did not), `dealt` what reached the dummy's health, `reeling` whether the dummy
+ * was still held by the blow before, which is what carries a combo on under KOMBAT.
+ */
+function meterBlow(match: Match, ai: 0 | 1, name: string, outcome: BlowOutcome, rolled: number, dealt: number, reeling: boolean): void {
+  const practice = match.practice;
+  if (!practice || ai !== 0) return;
+  const meter = practice.meter;
+  meter.last = { name, damage: dealt, outcome, frame: match.frame };
+  if (rolled <= 0) return;
+  // Under KOMBAT a blow taken on the guard does not combo: it starts no string and carries none on.
+  const hitstun = rulesOf(match).hitstun.light > 0;
+  if (hitstun && outcome === 'block') return;
+  const carries = meter.live && (!hitstun || reeling);
+  if (!carries) meter.string = noTally();
+  meter.live = true;
+  meter.string.hits++;
+  meterAdd(match, name, dealt, true);
+}
+
+/** Adds damage to the string under its source's line, and keeps the best string up to date. */
+function meterAdd(match: Match, name: string, dealt: number, hit: boolean): void {
+  const meter = match.practice!.meter;
+  const tally = meter.string;
+  tally.damage += dealt;
+  let line = tally.lines.find((l) => l.name === name);
+  if (!line) tally.lines.push((line = { name, hits: 0, damage: 0 }));
+  line.damage += dealt;
+  if (hit) line.hits++;
+  const best = meter.best[match.rules];
+  if (tally.damage > best.damage || (tally.damage === best.damage && tally.hits > best.hits)) {
+    meter.best[match.rules] = { hits: tally.hits, damage: tally.damage, lines: tally.lines.map((l) => ({ ...l })) };
+  }
+}
+
+/** What the meter calls a blow: the ability's name, or the weapon's own attack. */
+function blowName(a: ResolvedAbility | undefined, roll: Roll): string {
+  return a ? a.name : roll === 'ranged' ? 'Auto Shot' : 'Melee';
+}
+
+/** One tick of practice, after the blows: the quiet counts run, the string ends, health refills. */
+function practiceStep(match: Match): void {
+  const practice = match.practice!;
+  const gap = stringGap(match);
+  const refill = refillAfter(match);
+  for (let i = 0 as 0 | 1; i < 2; i++) {
+    const f = match.fighters[i];
+    if (f.hitstun > 0 || f.knockdownOnLand) continue;
+    const quiet = ++practice.quiet[i];
+    if (i === 1 && quiet > gap) practice.meter.live = false;
+    if (quiet >= refill && f.hp < HP) f.hp = HP;
+  }
 }
 
 /** The numbers of the rules the match is fought under. */
@@ -1024,7 +1214,9 @@ function applyInputs(match: Match, i: 0 | 1, inputs: Inputs): void {
     f.vz = JUMP_V;
     return;
   }
-  if (dir !== 0) {
+  // The practice dummy holding its guard stands its ground: the key held away from a blow walks it nowhere.
+  const rooted = match.practice?.dummy === 'block' && i === 1;
+  if (dir !== 0 && !rooted) {
     const forward = dir * f.facing > 0;
     const wanted: MoveRef = forward ? 'walk' : 'back';
     if (f.move !== wanted || f.state !== wanted) play(f, wanted, wanted);
@@ -1247,13 +1439,21 @@ function damage(match: Match, ai: 0 | 1, ti: 0 | 1, amount: number, kind: 'damag
     if (target.absorb === 0) target.absorbT = 0;
     text(match, ti, 'absorb', `ABSORB ${absorbed}`, ai);
   }
+  // Practice: any blow that lands puts off the refill, and nobody is knocked out.
+  if (match.practice && amount > 0) match.practice.quiet[ti] = 0;
   if (left > 0) {
-    target.hp = Math.max(0, target.hp - left);
+    target.hp = Math.max(match.practice ? 1 : 0, target.hp - left);
     target.tookDamage = true;
     text(match, ti, kind, kind === 'block' ? `BLOCK ${left}` : String(left), ai, spell);
     if (match.tables[ti].kit.resource === 'rage') target.resource = Math.min(MAX_RESOURCE, target.resource + RAGE_ON_HIT);
   }
-  if (kind === 'dot') return left;
+  if (kind === 'dot') {
+    // A tick of damage over time adds to the string it falls in; it is no hit of its own.
+    if (match.practice && ai === 0 && ti === 1 && left > 0 && match.practice.meter.live) {
+      meterAdd(match, match.tables[ai].kit.abilities.find((a) => a.id === spell)?.name ?? spell ?? 'Damage over time', left, false);
+    }
+    return left;
+  }
   if (target.cast && target.state === 'cast' && left > 0 && target.cast.delays < CAST_DELAYS) {
     target.cast.t = Math.max(0, target.cast.t - CAST_DELAY);
     target.cast.delays++;
@@ -1331,9 +1531,15 @@ function strike(match: Match, ai: 0 | 1, ti: 0 | 1, blow: Blow, dir: number, spa
 
   // KOMBAT: a fighter who is down cannot be hit again until up; a blow held on the guard is only chip.
   const rules = rulesOf(match);
-  if (!rules.hitsDown && target.state === 'knockdown') return 0;
+  if (!rules.hitsDown && target.state === 'knockdown') {
+    meterBlow(match, ai, blowName(a, blow.roll), 'immune', 0, 0, false);
+    return 0;
+  }
   // The first frames of a backdash slip any blow struck by hand.
-  if (rules.dash && blow.contact && target.state === 'backdash' && target.dashT <= rules.dash.invulnerable) return 0;
+  if (rules.dash && blow.contact && target.state === 'backdash' && target.dashT <= rules.dash.invulnerable) {
+    meterBlow(match, ai, blowName(a, blow.roll), 'immune', 0, 0, false);
+    return 0;
+  }
   if (guarding(match, ti, blow.from)) return blocked(match, ai, ti, blow, dir, sparkX, sparkZ);
   // Already reeling: this blow carries the combo on.
   const reeling = target.hitstun > 0 || target.knockdownOnLand;
@@ -1347,13 +1553,16 @@ function strike(match: Match, ai: 0 | 1, ti: 0 | 1, blow: Blow, dir: number, spa
   switch (outcome) {
     case 'miss':
       text(match, ti, 'miss', 'MISS', ai);
+      meterBlow(match, ai, blowName(a, blow.roll), 'miss', 0, 0, false);
       return 0;
     case 'dodge':
       text(match, ti, 'dodge', 'DODGE', ai);
+      meterBlow(match, ai, blowName(a, blow.roll), 'dodge', 0, 0, false);
       if (target.state !== 'attack' && target.state !== 'ability') play(target, 'dodge', 'dodge');
       return 0;
     case 'parry':
       text(match, ti, 'parry', 'PARRY', ai);
+      meterBlow(match, ai, blowName(a, blow.roll), 'parry', 0, 0, false);
       if (target.state !== 'attack' && target.state !== 'ability') play(target, 'parry', 'parry');
       target.riposteT = RIPOSTE_FRAMES;
       attacker.hitstop = Math.max(attacker.hitstop, 4);
@@ -1385,7 +1594,8 @@ function strike(match: Match, ai: 0 | 1, ti: 0 | 1, blow: Blow, dir: number, spa
     attacker.hitstop = Math.max(attacker.hitstop, stop);
     spark(match, sparkX, sparkZ, outcome === 'block' ? 'block' : outcome === 'crit' ? 'crit' : blow.roll === 'spell' ? 'spell' : 'hit');
     if (target.airborne) target.knockdownOnLand = true;
-    damage(match, ai, ti, amount, kind, a?.id);
+    const dealt = damage(match, ai, ti, amount, kind, a?.id);
+    meterBlow(match, ai, blowName(a, blow.roll), dealt > 0 ? outcome : 'absorb', amount, dealt, reeling);
     if (rules.hitstun.light > 0) stagger(match, ai, ti, blow, outcome === 'crit', reeling);
   }
 
@@ -1449,8 +1659,9 @@ function blocked(match: Match, ai: 0 | 1, ti: 0 | 1, blow: Blow, dir: number, sp
   if (blow.ability || blow.roll === 'ranged') spellEvent(match, ai, blow.ability ? blow.ability.id : 'shot', 'impact', sparkX, sparkZ);
   play(target, 'block', 'parry');
   target.lag = guard.stun;
-  if (chip > 0) damage(match, ai, ti, chip, 'block');
-  else text(match, ti, 'block', 'BLOCK', ai);
+  const dealt = chip > 0 ? damage(match, ai, ti, chip, 'block') : 0;
+  if (chip === 0) text(match, ti, 'block', 'BLOCK', ai);
+  meterBlow(match, ai, blowName(blow.ability, blow.roll), 'block', chip, dealt, false);
   return Math.max(chip, 1);
 }
 
@@ -1715,6 +1926,7 @@ function attacks(match: Match, i: 0 | 1): void {
     }
     if (at > hit.to) {
       f.hitDone = true;
+      meterBlow(match, i, 'Melee', 'whiff', 0, 0, false);
       return;
     }
     // A jumping attack reaches down: a target ahead, or just under, no higher than the attacker.
@@ -1761,6 +1973,7 @@ function attacks(match: Match, i: 0 | 1): void {
   if (at < window.from) return;
   if (at > window.to) {
     f.hitDone = true;
+    meterBlow(match, i, a.name, 'whiff', 0, 0, false);
     return;
   }
   if (!inReach(match, f, target, a.range + REACH_SLACK, a.both)) return;
@@ -1861,7 +2074,8 @@ function physics(match: Match): void {
 
 /** hp 0 in the fight phase: the loser is dazed, the winner has FINISH_FRAMES to finish them. */
 function checkFinish(match: Match): void {
-  if (match.phase !== 'fight') return;
+  // Practice has no knockout: health stops at 1 (damage) and nobody is finished.
+  if (match.phase !== 'fight' || match.practice) return;
   const [a, b] = match.fighters;
   if (a.hp > 0 && b.hp > 0) return;
   const loser: 0 | 1 = a.hp <= 0 && b.hp <= 0 ? (a.hp < b.hp ? 0 : 1) : a.hp <= 0 ? 0 : 1;
@@ -1965,6 +2179,8 @@ function phases(match: Match): void {
       }
       return;
     case 'fight':
+      // Practice has no round clock.
+      if (match.practice) return;
       if (match.timer > 0) match.timer--;
       if (match.timer === 0) timeout(match);
       return;
@@ -2039,6 +2255,7 @@ export function tick(match: Match, inputs: [Inputs, Inputs]): void {
 
   // (9) hp 0 opens the finish.
   checkFinish(match);
+  if (match.practice) practiceStep(match);
 
   // (10) Bookkeeping.
   for (let k = match.sparks.length - 1; k >= 0; k--) {
@@ -2066,6 +2283,57 @@ export function tick(match: Match, inputs: [Inputs, Inputs]): void {
   }
   match.phaseT++;
   match.frame++;
+}
+
+/**
+ * Where a blow reaches, in the numbers `attacks` decides a hit by: the target is struck when its
+ * feet are between `min` and `max` along x and between `low` and `high` in height while the blow is
+ * `active`. `windup` is the same blow before its window opens; `ready` is no blow at all, only the
+ * range the WARCRAFT auto-attack starts from. Feet to feet: take the target's body (`MoveTable.body`)
+ * off the far end to draw where the weapon itself gets to.
+ */
+export interface Reach {
+  min: number;
+  max: number;
+  low: number;
+  high: number;
+  phase: 'ready' | 'windup' | 'active';
+}
+
+/** The reach of what fighter `i` is doing: a swing, a melee ability, or standing ready. Undefined for anything else, a shot or a spell among them. */
+export function reachOf(match: Match, i: 0 | 1): Reach | undefined {
+  const f = match.fighters[i];
+  const table = match.tables[i];
+  const extra = contactOf(match) - BODY;
+  // As inReach measures: ahead of the fighter up to the range, or as far behind too for a blow that strikes all round.
+  const span = (range: number, both: boolean, behind = 0) => {
+    const far = f.x + f.facing * (range + extra);
+    const near = f.x - f.facing * (both ? range + extra : behind);
+    return { min: Math.min(near, far), max: Math.max(near, far) };
+  };
+  const level = { low: f.z - 1.2, high: f.z + 1.2 };
+  if (f.state === 'attack') {
+    if (f.hitDone || (table.weapon.ranged && !f.close)) return undefined;
+    const hit = swingOf(match, i);
+    const at = f.t / durationOf(match, i);
+    if (at > hit.to) return undefined;
+    const phase = at < hit.from ? 'windup' : 'active';
+    // A jumping attack reaches down: ahead or just under, to anyone no higher than the attacker.
+    if (f.airAttack) return { ...span(hit.reach, false, AIR_UNDER), low: 0, high: f.z + 0.5, phase };
+    return { ...span(hit.reach, false), ...level, phase };
+  }
+  if (f.state === 'ability') {
+    const a = abilityOf(match, i, f.ability);
+    if (f.hitDone || a.kind !== 'melee') return undefined;
+    const window = abilityWindow(match, i);
+    const at = f.t / durationOf(match, i);
+    if (at > window.to) return undefined;
+    return { ...span(a.range + REACH_SLACK, a.both), ...level, phase: at < window.from ? 'windup' : 'active' };
+  }
+  if (rulesOf(match).swingTimer && !table.weapon.ranged && (f.state === 'idle' || f.state === 'walk' || f.state === 'back')) {
+    return { ...span(table.weapon.range, false), ...level, phase: 'ready' };
+  }
+  return undefined;
 }
 
 /** Seconds left on the round clock, for the HUD. */
