@@ -2,18 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { BRAND } from '../../engine/brand';
 import { RULES } from '../../engine/rules';
 import type { Ability } from '../../engine/abilities';
-import type { Match } from '../../engine/engine';
+import type { Match, Practice } from '../../engine/engine';
 import type { MoveTable, Weapon } from '../../engine/moves';
 import { actionLabel, type InputAction } from '../../engine/input';
 import { ROUNDS_TO_WIN } from '../../engine/stage';
 import { type FighterView, fighterView } from '../../engine/view';
 import type { FeedbackFight } from '../feedback';
+import type { PracticeHandle } from '../Fight';
 import type { BuiltFighter } from '../fighters';
 import { headshotOf } from '../headshot';
 import { usePadUse, usingPad } from '../pads';
 import type { Source } from '../Select';
 import { FeedbackBox } from './FeedbackBox';
 import { FightBar } from './FightBar';
+import { PracticeUi } from './PracticeUi';
+import { CLASS_COLOURS } from '../slots';
 import { SequenceStrip, type SequenceView } from './SequenceStrip';
 import { iconsFor, type UiAssets } from './icons';
 import { UnitFrame } from './UnitFrame';
@@ -54,6 +57,8 @@ interface Frame {
   kits: [string[], string[]];
   /** The rules the fight is fought under. */
   rules: Match['rules'];
+  /** The TRAINING GROUNDS: the match's practice and the fight screen's switches for it. */
+  practice: { state: Practice; handle: PracticeHandle } | undefined;
 }
 
 /** Status effects whose icons are wanted before they appear. */
@@ -99,7 +104,9 @@ function sequenceOf(match: Match, p2: Source, me: 0 | 1 | undefined): SequenceVi
   };
 }
 
-const liveMatch = (): Match | undefined => (window as unknown as { mk?: { match?: () => Match } }).mk?.match?.();
+type Shown = { match?: () => Match; practice?: () => PracticeHandle | undefined };
+const shown = () => (window as unknown as { mk?: Shown }).mk;
+const liveMatch = (): Match | undefined => shown()?.match?.();
 
 export function FightUi({ fighters, p2, assets, me, next, feedback }: FightUiProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,6 +134,10 @@ export function FightUi({ fighters, p2, assets, me, next, feedback }: FightUiPro
         cinematic: match.fatality !== undefined && (match.phase === 'fatality' || match.phase === 'ko'),
         kits: [match.tables[0].kit.abilities.map((a) => a.id), match.tables[1].kit.abilities.map((a) => a.id)],
         rules: match.rules,
+        practice: (() => {
+          const handle = shown()?.practice?.();
+          return match.practice && handle ? { state: match.practice, handle } : undefined;
+        })(),
       });
       if (!loaded.current) {
         loaded.current = true;
@@ -193,8 +204,9 @@ export function FightUi({ fighters, p2, assets, me, next, feedback }: FightUiPro
     return map;
   };
   const human: [boolean, boolean] = [true, me !== undefined || p2 !== 'cpu'];
-  /** Whose keys a side's bar shows: its own player's, or online player 1's for this machine's fighter and none for the other. */
-  const keysOf = (i: 0 | 1): 0 | 1 | null => (me === undefined ? i : i === me ? 0 : null);
+  const training = frame.practice;
+  /** Whose keys a side's bar shows: its own player's, or online player 1's for this machine's fighter and none for the other; none for the training dummy. */
+  const keysOf = (i: 0 | 1): 0 | 1 | null => (me === undefined ? (training && i === 1 ? null : i) : i === me ? 0 : null);
   const pads = usePadUse();
   /** A side's key for an action, or its controller's button. */
   const keyOf = (i: 0 | 1, action: InputAction) => actionLabel(keysOf(i)!, pads[keysOf(i)!] ? 'gamepad' : 'keyboard', action);
@@ -204,16 +216,37 @@ export function FightUi({ fighters, p2, assets, me, next, feedback }: FightUiPro
       {frame.sequence && <SequenceStrip view={frame.sequence} icons={tokenIcons(frame.sequence.winner)} />}
       <div class="top">
         <UnitFrame side={0} view={frame.views[0]} portrait={portraits[0]} effectIcons={spellIcons} spellIcons={spellIcons} />
-        <div class="clock-plate">
-          <Studs wins={frame.views[0].wins} side={0} />
-          <div class="face">
-            <div class={`clock ${frame.seconds <= 10 ? 'late' : ''}`}>{frame.seconds}</div>
-            <div class="round">{BRAND.round(frame.round)}</div>
+        {training ? (
+          // No rounds to win and no clock to beat.
+          <div class="clock-plate training">
+            <div class="face">
+              <div class="clock">∞</div>
+              <div class="round">{BRAND.training}</div>
+            </div>
           </div>
-          <Studs wins={frame.views[1].wins} side={1} />
-        </div>
+        ) : (
+          <div class="clock-plate">
+            <Studs wins={frame.views[0].wins} side={0} />
+            <div class="face">
+              <div class={`clock ${frame.seconds <= 10 ? 'late' : ''}`}>{frame.seconds}</div>
+              <div class="round">{BRAND.round(frame.round)}</div>
+            </div>
+            <Studs wins={frame.views[1].wins} side={1} />
+          </div>
+        )}
         <UnitFrame side={1} view={frame.views[1]} portrait={portraits[1]} effectIcons={spellIcons} spellIcons={spellIcons} />
       </div>
+      {training && (
+        <PracticeUi
+          practice={training.state}
+          handle={training.handle}
+          rules={frame.rules}
+          colour={CLASS_COLOURS[fighters[0].champion.classId ?? 0] ?? '#c9a227'}
+          icons={abilityIcons[0]}
+          kit={frame.views[0].abilities}
+          keys={{ attack: keyOf(0, 'attack'), abilities: [keyOf(0, 'ability1'), keyOf(0, 'ability2'), keyOf(0, 'ability3')], jump: keyOf(0, 'jump') }}
+        />
+      )}
       <div class="match-end">
         {frame.phase === 'matchEnd' && (
           <div class="hint end">

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Inputs, type Match, moveOf, newMatch, poseOf, type Spark, tick } from '../engine/engine';
+import { BRAND } from '../engine/brand';
+import { DUMMY_MODES, type DummyMode, type Inputs, type Match, moveOf, newMatch, newPractice, poseOf, type Reach, reachOf, resetPractice, setDummy, setPracticeRules, type Spark, tick } from '../engine/engine';
+import { InputLog, type InputRow } from '../engine/practice';
 import { InputReader, type InputSource } from '../engine/input';
 import { type MoveTable, resolveMoves, variationOf } from '../engine/moves';
 import { type FighterView, fighterView } from '../engine/view';
@@ -62,6 +64,28 @@ export interface NetFight {
   /** Said once at the start: a legend, an item or the ground this install draws otherwise than the other. */
   notes: string[];
 }
+
+/**
+ * The TRAINING GROUNDS' switches, as the fight screen shows them through `window.mk.practice()`:
+ * the panel over the fight (ui/PracticeUi.tsx) reads them once a frame and its buttons call them,
+ * as the keys do (R or Enter, T, H, G).
+ */
+export interface PracticeHandle {
+  /** The input strip's rows, newest first. */
+  rows: readonly InputRow[];
+  /** The bodies and the reach of a blow are drawn over the stage. */
+  boxes: boolean;
+  /** Both fighters back on their marks, full health and resource. */
+  reset: () => void;
+  /** The dummy's next behaviour: stands still, holds block, jumps, fights back. */
+  nextDummy: () => void;
+  toggleBoxes: () => void;
+  /** The other rule set, from a reset. */
+  switchRules: () => void;
+}
+
+/** The practice keys. None is a fight key under either layout, or one of the screen's own (M, P, F3, Esc). */
+export const PRACTICE_KEYS = { reset: 'KeyR', dummy: 'KeyT', boxes: 'KeyH', rules: 'KeyG' } as const;
 
 /** How the fight stands on the wire, for the banner over it. */
 type NetState = 'waiting' | 'desync' | undefined;
@@ -223,6 +247,10 @@ export function Fight({ fighters, stage, p2, onBack, net, watch }: FightProps) {
   // A socket dropped, ours or theirs: the fight holds by itself, and the banner counts down the room's keeping of the seat.
   const [wire, setWire] = useState<Wire>();
   const [clock, setClock] = useState(0);
+  // The TRAINING GROUNDS' switches, kept if the fight starts over on the same screen.
+  const dummyMode = useRef<DummyMode>('stand');
+  const boxes = useRef(false);
+  const practiceRules = useRef<RulesName>(undefined);
 
   useEffect(() => {
     // One ring for the screen, kept if the fight starts over on it: its canvas has one context to give.
@@ -240,13 +268,16 @@ export function Fight({ fighters, stage, p2, onBack, net, watch }: FightProps) {
     // Online the names, the seed, the tables and the rules are the host's, the same on both machines; the poses are this install's.
     // Watching, they are the host's too, from the hello the room kept.
     const hello = net?.hello ?? watch?.spectator.hello;
-    const names: [string, string] = hello ? [hello.fighters[0].name, hello.fighters[1].name] : [fighters[0].champion.name, fighters[1].champion.name];
+    // The TRAINING GROUNDS: player 2 is the training dummy (roster, Tab), and the match is practice's.
+    const training = !net && !watch && p2 === 'dummy';
+    const names: [string, string] = hello ? [hello.fighters[0].name, hello.fighters[1].name] : [fighters[0].champion.name, training ? BRAND.dummy : fighters[1].champion.name];
     let seed = hello ? hello.seed : seedOf(fighters[0].champion.key + fighters[1].champion.key) + rematch.current;
     const own: [MoveTable, MoveTable] = [tableOf(fighters[0]), tableOf(fighters[1])];
     const tables: [MoveTable, MoveTable] = hello ? hello.tables : own;
     const drawn: [MoveTable, MoveTable] = net?.host ? tables : own;
     const rules: RulesName = hello && isRulesName(hello.rules) ? hello.rules : chosenRules();
-    match.current = watch?.spectator.match ?? newMatch(tables, seed, names, rules);
+    match.current = watch?.spectator.match ?? (training ? newPractice(tables, seed, names, practiceRules.current ?? rules, dummyMode.current) : newMatch(tables, seed, names, rules));
+    const log = new InputLog();
     let game = net?.hello.game ?? 0;
     let delay = net?.hello.delay ?? INPUT_DELAY;
     let lockstep = net ? new Lockstep(net.link.channel(), net.me, { game, delay }) : undefined;
@@ -292,8 +323,11 @@ export function Fight({ fighters, stage, p2, onBack, net, watch }: FightProps) {
     music.play(stageCue(stage.stage), LEVEL.fight);
     let musicLevel: number = LEVEL.fight;
     // For scripts and the console: the live match and what the fight sounds like.
-    (window as unknown as { mk?: { match: () => Match; view: (i: 0 | 1) => FighterView; fighters: () => [BuiltFighter, BuiltFighter]; sounds: () => unknown; spells: () => unknown; hold: (on: boolean) => void; anchor: (side: 0 | 1, id: number) => unknown; times: () => unknown; net: () => Lockstep | undefined } }).mk = {
+    (window as unknown as { mk?: { match: () => Match; view: (i: 0 | 1) => FighterView; fighters: () => [BuiltFighter, BuiltFighter]; sounds: () => unknown; spells: () => unknown; hold: (on: boolean) => void; anchor: (side: 0 | 1, id: number) => unknown; times: () => unknown; net: () => Lockstep | undefined; practice: () => PracticeHandle | undefined; reach: (i: 0 | 1) => Reach | undefined } }).mk = {
       net: () => lockstep,
+      practice: () => practiceHandle,
+      // Where fighter i's blow reaches this tick, as practice's boxes draw it.
+      reach: (i) => reachOf(match.current!, i),
       match: () => match.current!,
       view: (i) => fighterView(match.current!, i),
       fighters: () => fighters,
@@ -341,6 +375,37 @@ export function Fight({ fighters, stage, p2, onBack, net, watch }: FightProps) {
     const snapshotOf = (m: Match) => ({ match: m, fighters: placementsOf(m) });
     // Where the fighters were before the last step, to draw from toward where they are.
     let before: ReturnType<typeof snapshotOf> | undefined;
+    /** After a reset the fighters are on their marks at once: nothing is drawn between there and where they were. */
+    const afresh = () => {
+      log.clear();
+      before = undefined;
+    };
+    const practiceHandle: PracticeHandle | undefined = training
+      ? {
+          rows: log.rows,
+          get boxes() {
+            return boxes.current;
+          },
+          reset: () => {
+            resetPractice(match.current!);
+            afresh();
+          },
+          nextDummy: () => {
+            const now = match.current!.practice!.dummy;
+            dummyMode.current = DUMMY_MODES[(DUMMY_MODES.indexOf(now) + 1) % DUMMY_MODES.length]!;
+            setDummy(match.current!, dummyMode.current);
+          },
+          toggleBoxes: () => {
+            boxes.current = !boxes.current;
+          },
+          switchRules: () => {
+            const next: RulesName = match.current!.rules === 'warcraft' ? 'kombat' : 'warcraft';
+            setPracticeRules(match.current!, next);
+            practiceRules.current = next;
+            afresh();
+          },
+        }
+      : undefined;
     const loop = (now: number) => {
       // The fight left: its canvases are gone a frame before this effect's cleanup cancels the loop.
       if (!canvas.current || !overlay.current) return;
@@ -385,6 +450,8 @@ export function Fight({ fighters, stage, p2, onBack, net, watch }: FightProps) {
           // The reader asks the CPU itself when player 2 is the computer; asking twice would lose its presses.
           const inputs: [Inputs, Inputs] = input.read(current);
           tick(current, inputs);
+          // The input strip: what the engine was just given for player 1, and the keys behind it.
+          if (training) log.note(inputs[0], input.held(0), current);
         }
         before = snapshot;
         owed -= TICK_MS;
@@ -455,7 +522,8 @@ export function Fight({ fighters, stage, p2, onBack, net, watch }: FightProps) {
         ? `engine ${times.engine.toFixed(2)} ms · pose+draw ${times.pose.toFixed(2)} ms · hud ${times.draw.toFixed(2)} ms · sounds ${mixer.played}`
         : mutedRef.current ? 'MUTED · M' : undefined;
       drawHud(ctx, hud.width, hud.height, current, names, (point) => ring.project(camera, point), {
-        human: [!demo, net !== undefined || watch !== undefined || p2 !== 'cpu'],
+        human: [!demo, net !== undefined || watch !== undefined || (p2 !== 'cpu' && p2 !== 'dummy')],
+        boxes: training && boxes.current ? { floor: (x) => ring.floorAt(x) } : undefined,
         debug: note,
         sources: [sourceShown(0), sourceShown(1)],
         keys: net || watch ? [0, 0] : undefined,
@@ -477,6 +545,17 @@ export function Fight({ fighters, stage, p2, onBack, net, watch }: FightProps) {
         // Online both go back to the roster together; a watcher just stops watching.
         net?.link.send({ t: 'back' });
         onBack();
+      } else if (
+        practiceHandle && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !isReporting()
+        // A letter typed into a box (a report's words) is the box's.
+        && !(event.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(event.target.tagName))
+        && (Object.values(PRACTICE_KEYS) as string[]).concat('Enter').includes(event.code)
+      ) {
+        // The TRAINING GROUNDS' own keys; Enter resets too, as a controller's Start presses it.
+        if (event.code === PRACTICE_KEYS.reset || event.code === 'Enter') practiceHandle.reset();
+        else if (event.code === PRACTICE_KEYS.dummy) practiceHandle.nextDummy();
+        else if (event.code === PRACTICE_KEYS.boxes) practiceHandle.toggleBoxes();
+        else practiceHandle.switchRules();
       } else if (event.code === 'Enter' && match.current?.phase === 'matchEnd' && !watch) {
         if (!net) {
           rematch.current++;

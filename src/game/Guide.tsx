@@ -88,8 +88,8 @@ export function Guide({ page, onPage, onClose, onFolder, opened }: GuideProps) {
             </table>
             <p class="dim small">
               <b>C</b> on the roster switches the keys ({LAYOUT_WORDS[keyLayout()]} now): player 1 on the game's own keys, the arrows to move and jump
-              and 1 2 3 4 for the attack and the action bar, with player 2 on WASD and J K L U · <b>Tab</b> switches player 2 between the keyboard, a gamepad
-              and the computer · <b>O</b> there plays online · <b>E</b> there switches to the folder's other game · <b>Enter</b> rematch · <b>Esc</b> back
+              and 1 2 3 4 for the attack and the action bar, with player 2 on WASD and J K L U · <b>Tab</b> switches player 2 between the keyboard, the computer, a gamepad
+              and the training dummy (practice: no clock, no K.O., a damage meter, your inputs and the reach of every blow; R resets, T H G are its switches) · <b>O</b> there plays online · <b>E</b> there switches to the folder's other game · <b>Enter</b> rematch · <b>Esc</b> back
               · <b>P</b> music on or off, anywhere · the corners tab at the top, right of FEEDBACK, fills the screen with the game (Esc gives the window back) · <b>V</b> voice on Discord with your opponent, in an online match · <b>M</b> mute, in a fight or SETTINGS · <b>F3</b> frame times · the version you are
               playing is in the roster's bottom-left corner
             </p>
